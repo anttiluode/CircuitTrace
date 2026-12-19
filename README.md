@@ -2,6 +2,8 @@
 
 # Circuit Trace
 
+![pic](pic.png)
+
 **Open up a language model. Interrupt its computation. See what survives.**
 
 A hands-on, local mechanistic interpretability laboratory for Qwen3.
