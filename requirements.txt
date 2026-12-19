@@ -1,0 +1,5 @@
+# Install the CPU or CUDA build of PyTorch appropriate for your machine first.
+# See https://pytorch.org/get-started/locally/
+torch>=2.6
+# lab.py uses version-specific Qwen3 and DynamicCache internals.
+transformers==4.57.3
