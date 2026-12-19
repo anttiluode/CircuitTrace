@@ -1,0 +1,114 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Circuit Trace</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101419;color:#ecf0f3;font:14px/1.5 system-ui;--mint:#78ebc1;--amber:#ffbc74;--line:#303841}main{max-width:1510px;margin:auto;padding:20px 3%}header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:20px}h1{font-size:23px;margin:0;letter-spacing:-1px}h1 span,b,.green{color:var(--mint)}small,label,#info,.dim{font-size:12px;color:#a6b3c1}button,select,input,textarea{font:inherit;color:inherit;background:#222a34;border:1px solid #3a4551;border-radius:7px;padding:7px 10px}button,select{cursor:pointer}button:hover{border-color:var(--mint)}button:disabled{opacity:.42;cursor:default}button.primary{background:var(--mint);color:#08261d;font-weight:700}textarea{width:100%;resize:vertical;background:#101419;padding:12px}input[type=number]{width:67px}section{border:1px solid var(--line);border-radius:13px;background:#181e25;padding:16px;margin-bottom:14px}h2{font-size:15px;margin:0 0 10px}.layout{display:grid;grid-template-columns:minmax(430px,1fr) minmax(490px,1.15fr);gap:16px}.spread{justify-content:space-between}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}.stats div{padding:10px;background:#10151b;border-radius:8px}.stats strong{font:22px monospace;display:block;margin:4px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 system-ui;min-height:42px;margin:6px 0 15px;max-height:300px;overflow:auto}hr{border:none;border-top:1px solid var(--line)}.amber,#status{color:var(--amber)}.tiny{font:11px monospace;text-transform:uppercase;letter-spacing:1px}.block{display:grid;align-items:center;grid-template-columns:33px 90px 1fr 1fr 1.2fr 1.2fr;gap:6px;border-bottom:1px solid #28303a;height:31px;font:12px monospace}.block select,.block button{padding:3px;font:12px monospace}.block span{overflow:hidden;text-overflow:ellipsis;white-space:pre}.meter{height:8px;background:#303a45;border-radius:2px;overflow:hidden}.meter i{height:100%;display:block;background:#73abd9}.meter:nth-child(4) i{background:#cb9ff4}.active{background:#254139}.cut{color:var(--amber)}#heads{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}#heads button{font:12px monospace;min-width:46px}.changed{color:var(--amber);background:#473327}summary{cursor:pointer}details{margin:10px 0}#hist{white-space:pre-wrap;overflow:auto;max-height:150px}#status{margin-top:8px}#results button{margin:3px;font:12px monospace}.pill{border-radius:20px;padding:5px 12px;border:1px solid #37434f}#prompt{margin:8px 0}#out{border-left:2px solid var(--mint);padding-left:12px}#ref{border-left:2px solid #718398;padding-left:12px}
+@media(max-width:1030px){.layout{display:block}.block{grid-template-columns:29px 80px 1fr 1fr 1.2fr 1.2fr;gap:3px}main{padding:10px}section{padding:10px}.stats strong{font-size:17px}}
+</style>
+<main><header><h1><span>╱╱</span> Circuit Trace</h1><div id=info class=pill>Connecting…</div><div class=row><button id=save disabled>Save run</button><button id=reset>Restore all</button></div></header>
+<div class=layout><div>
+<section><div class="row spread"><h2>Conversation</h2><button id=clear>New chat</button></div>
+<div id=hist class=dim></div>
+<textarea id=prompt rows=3>What is the capital of Finland? Answer with one word.</textarea>
+<div class="row spread"><div class=row><label>Max tokens <input id=limit type=number min=1 max=192 value=32></label><label><input id=bench type=checkbox checked> Time both</label></div><button class=primary id=run>Run comparison ↗</button></div>
+<div id=status>Ready</div>
+<div class=stats><div><small>Linear MACs saved</small><strong id=mac>—</strong></div><div><small>Same prefix</small><strong id=prefix>—</strong></div><div><small>First-token KL</small><strong id=kl>—</strong></div></div>
+<div class="row spread"><small class=tiny>Intact</small><small id=baseTime></small></div><pre id=ref>Run a prompt to get the reference answer.</pre>
+<div class="row spread"><b class=tiny>Modified</b><small id=testTime></small></div><pre id=out>Change any block or head and run again.</pre>
+<div id=plain></div><div class="row spread"><button id=follow disabled>Continue from modified reply</button><small id=timing></small></div>
+<small>Timing uses the same prompt and eight fixed decode steps. MACs estimate dense decode projections only.</small></section>
+<section><h2>Attention heads · <b id=selected></b></h2>
+<div class=row><label>Click to apply <select id=gain><option value=0>Mute</option><option value=0.5>Half</option><option value=2>Double</option><option value=-1>Invert</option></select></label><button id=normal>Restore heads here</button></div>
+<div id=heads></div><small>Click a changed head again to restore it. Gains scale its output before the output projection. No compute saving.</small></section>
+<section><h2>Progressive cut</h2><div class=row><label>From <select id=start></select></label><label>Through <select id=end></select></label><select id=mode><option value=off>Bypass</option><option value=noMLP>Cut MLP</option><option value=noAttn>Cut attention</option><option value=bridge>Bridge</option></select></div>
+<div class=row style="margin-top:10px"><button id=apply>Set range</button><button id=sweep>Cut one more each run</button><button disabled id=stop>Stop</button></div>
+<p class=dim>Starts from current settings. Each step adds a cut. Select a result to inspect it. Green means identical generated tokens within the limit. Sweeps omit timing.</p><div id=results></div></section>
+<section><h2>Experimental matrix bridge</h2>
+<label>Rank <select id=rank><option>4</option><option selected>16</option><option>32</option><option>64</option></select></label>
+<p class=dim>Replace each bridged block with a learned residual update. Fit on separate prompts, one per line. Keep the evaluation question out of this set.</p>
+<textarea rows=5 id=cal>Explain how a bicycle works.
+Write a sentence about clouds over a lake.
+What is seven plus eleven?
+Translate good morning into Spanish.
+Describe an oak tree in winter.
+Why do ships float?</textarea></section>
+</div><div><section>
+<div class="row spread"><h2>Residual stream</h2><button id=play disabled>▶ Replay layers</button></div>
+<small>Select a block number for its heads. Bars show relative updates at the last prompt token. The last two columns show the top next-token guess after each block.</small>
+<div class="block dim"><span>ID</span><span>Operation</span><span>Attn</span><span>MLP / B</span><span>Intact</span><span class=green>Modified</span></div>
+<div id=blocks></div><p id=detail class=dim></p><small>Each guess uses Qwen’s final normalization and output weights. Intermediate guesses are probes, not generated words. Bars saturate at an update equal to the incoming residual norm.</small>
+</section></div></div></main>
+<script>
+const $=id=>document.getElementById(id), txt=(id,s)=>$(id).textContent=s
+let info,modes,heads={},sel=0,historyTurns=[],last=null,stop=false,timer,working=false
+const options={on:'Intact',off:'Bypass',noAttn:'No attn',noMLP:'No MLP',bridge:'Bridge'}
+function dirty(){txt('status','Settings changed · results reflect last run');$('follow').disabled=true}
+function choose(i){
+ sel=i;txt('selected','B'+i);$('heads').replaceChildren()
+ for(let j=0;j<info.h;j++){
+ let key=i+'-'+j,btn=document.createElement('button')
+ btn.textContent=j+(key in heads?' ×'+heads[key]:'')
+ btn.className=key in heads?'changed':''
+ btn.onclick=()=>{if(key in heads)delete heads[key];else heads[key]=+$('gain').value;choose(i);dirty()}
+ $('heads').append(btn)}
+ for(let j=0;j<info.n;j++)$('b'+j).classList.toggle('active',j===i)
+ let r=last?.data.test.trace[i]
+ txt('detail',r?'B'+i+' · attention '+r[2]+' · MLP / bridge '+r[3]+' · top guess '+JSON.stringify(r[0])+' ('+(100*r[1]).toFixed(2)+'%)':'')
+}
+function sync(){modes.forEach((v,i)=>{let s=$('m'+i);s.value=v;s.className=v==='on'?'':'cut'});choose(sel)}
+function init(x){
+ info=x;txt('info',x.name+' · '+x.device+' · '+x.n+' blocks')
+ modes=Array(x.n).fill('on')
+ for(let i=0;i<x.n;i++){
+ for(let name of ['start','end'])$(name).add(new Option(i,i))
+ let row=document.createElement('div');row.className='block';row.id='b'+i
+ row.innerHTML='<button>'+String(i).padStart(2,'0')+'</button><select id=m'+i+'></select><div class=meter><i></i></div><div class=meter><i></i></div><span></span><span class=green></span>'
+ $('blocks').append(row);row.firstChild.onclick=()=>choose(i)
+ let s=$('m'+i);for(let [v,k] of Object.entries(options))s.add(new Option(k,v))
+ s.onchange=()=>{modes[i]=s.value;sel=i;sync();dirty()}
+ }
+ $('start').value=Math.min(20,x.n-3);$('end').value=x.n-1;sel=Math.min(23,x.n-1);sync()
+}
+function cfg(){return {messages:[...historyTurns,{role:'user',content:$('prompt').value}],modes:[...modes],heads:{...heads},cal:$('cal').value,rank:+$('rank').value,bench:$('bench').checked,limit:+$('limit').value}}
+function display(b,d){
+ last={settings:b,data:d,info};modes=[...b.modes];heads={...b.heads}
+ txt('ref',d.ref.text||'∅');txt('out',d.test.text||'∅');txt('mac',d.saved+'%');txt('kl',d.kl);txt('prefix',d.prefix+' / '+d.ref.tokens.length)
+ txt('plain',d.bypass?'Plain bypass · KL '+d.bypass.kl+' · '+(d.bypass.test.text||'∅'):'')
+ txt('baseTime',d.ms?d.ms[0]+' ms':'');txt('testTime',d.ms?d.ms[1]+' ms':'')
+ txt('timing',d.ms?(d.ms[0]/d.ms[1]).toFixed(2)+'× speed':'')
+ txt('status',d.inputs+' prompt tokens · '+(d.exact?'Identical tokens':'Outputs diverged')+' · '+d.test.tokens.length+' generated')
+ d.test.trace.forEach((r,i)=>{
+ let el=$('b'+i);el.querySelectorAll('i').forEach((bar,j)=>bar.style.width=Math.min(100,100*r[j+2])+'%')
+ let cols=el.querySelectorAll('span');[d.ref.trace[i],r].forEach((t,j)=>{cols[j].textContent=t[0].replaceAll('\n','↵');cols[j].title=JSON.stringify(t[0])+' '+(t[1]*100).toFixed(2)+'%'})
+ });sync()
+}
+function lock(v){working=v;document.querySelectorAll('button,textarea,select,input').forEach(x=>x.disabled=v);$('stop').disabled=!v;for(let s of ['play','save','follow'])$(s).disabled=v||!last}
+async function run(sweep=false){
+ if(working||!info||!$('prompt').value.trim())return
+ clearInterval(timer);stop=false;let b=cfg();if(sweep)b.bench=false
+ $('results').replaceChildren();lock(true)
+ try{
+ for(let i of sweep?range():[-1]){
+ if(i>=0)b.modes[i]=$('mode').value
+ const settings=structuredClone(b)
+ txt('status',sweep?'Running through B'+i+'…':'Running Qwen…')
+ let res=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings)})
+ let d=await res.json();if(d.error)throw Error(d.error)
+ display(settings,d);lock(true)
+ if(sweep){let el=document.createElement('button');el.className=d.exact?'green':'amber';el.textContent='B'+i+' · '+d.prefix+'/'+d.ref.tokens.length+' · '+d.saved+'%';el.onclick=()=>{historyTurns=settings.messages.slice(0,-1);$('prompt').value=settings.messages.at(-1).content;showHistory();for(let key of ['rank','limit','cal'])$(key).value=settings[key];display(settings,d);lock(false)};$('results').append(el)}
+ if(stop)break
+ }
+ }catch(e){txt('status',e.message)}finally{lock(false)}
+}
+function range(){let a=+$('start').value,b=+$('end').value;return Array.from({length:Math.abs(b-a)+1},(_,i)=>a+i*Math.sign(b-a))}
+$('apply').onclick=()=>{range().forEach(i=>modes[i]=$('mode').value);sync();dirty()}
+$('run').onclick=()=>run();$('sweep').onclick=()=>run(true);$('stop').onclick=()=>{stop=true;txt('status','Stopping after current comparison…')}
+$('reset').onclick=()=>{modes.fill('on');heads={};sync();dirty()}
+$('normal').onclick=()=>{for(let k in heads)if(k.startsWith(sel+'-'))delete heads[k];choose(sel);dirty()}
+$('play').onclick=()=>{clearInterval(timer);let i=0;timer=setInterval(()=>{choose(i++);if(i===info.n)clearInterval(timer)},240)}
+function showHistory(){txt('hist',historyTurns.map(x=>x.role+' · '+x.content).join('\n'))}
+$('follow').onclick=()=>{historyTurns=[...last.settings.messages,{role:'assistant',content:last.data.test.text}];showHistory();$('prompt').value='';$('prompt').focus();dirty()}
+$('clear').onclick=()=>{historyTurns=[];showHistory();$('prompt').value='';$('results').replaceChildren();dirty()}
+$('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:'application/json'}));a.download='trace-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+for(let k of ['cal','prompt','rank','limit'])$(k).oninput=dirty
+$('prompt').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter')run()}
+fetch('/info').then(r=>r.json()).then(init).catch(e=>txt('status',e.message))
+</script>
